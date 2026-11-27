@@ -22,6 +22,13 @@
     <#if model.extent??><tr><th>Extent</th><td><@value v=model.extent /></td></tr></#if>
     <#if model.providers??><tr><th>Providers</th><td><@value v=model.providers /></td></tr></#if>
     <#if model.summaries??><tr><th>Summaries</th><td><@value v=model.summaries /></td></tr></#if>
-    <#if model.assets??><tr><th>Assets</th><td><@value v=model.assets /></td></tr></#if>
   </table>
+  <#if model.assets??>
+  <h2>Assets</h2>
+  <table class="table table-sm" id="assets">
+    <#list model.assets as key, asset>
+    <tr><th>${key}</th><td><a href="${asset.href}">${asset.title!asset.href}</a> ${asset.type!}</td></tr>
+    </#list>
+  </table>
+  </#if>
 <#include "common-footer.ftl">

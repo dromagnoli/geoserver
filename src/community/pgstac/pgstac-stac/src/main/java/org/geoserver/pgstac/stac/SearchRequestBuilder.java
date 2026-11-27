@@ -109,10 +109,14 @@ public class SearchRequestBuilder {
         int half = bbox.size() / 2;
         double west = bbox.get(0).doubleValue();
         double east = bbox.get(half).doubleValue();
-        // west > east crosses the antimeridian (RFC 7946 section 5.2), PgSTAC would read it as east to west instead
-        if (west <= east) return;
         double south = bbox.get(1).doubleValue();
         double north = bbox.get(half + 1).doubleValue();
+        // WGS 84 ranges; west > east is allowed, it crosses the antimeridian, south > north is not (RFC 7946 section 5)
+        if (Math.abs(west) > 180 || Math.abs(east) > 180 || Math.abs(south) > 90 || Math.abs(north) > 90)
+            throw badRequest("Invalid bbox " + bbox + ", longitudes must be in [-180, 180], latitudes in [-90, 90]");
+        if (south > north) throw badRequest("Invalid bbox " + bbox + ", the south latitude is above the north one");
+        // west > east crosses the antimeridian (RFC 7946 section 5.2), PgSTAC would read it as east to west instead
+        if (west <= east) return;
         ObjectNode split = MAPPER.createObjectNode().put("type", "MultiPolygon");
         ArrayNode polygons = split.putArray("coordinates");
         addBox(polygons, west, south, 180, north);

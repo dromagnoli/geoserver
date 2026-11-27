@@ -9,12 +9,16 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.geoserver.catalog.Catalog;
 import org.geoserver.catalog.NamespaceInfo;
 import org.geoserver.catalog.WorkspaceInfo;
+import org.geoserver.config.GeoServer;
+import org.geoserver.pgstac.AccessRule;
 import org.geoserver.pgstac.GeoServerMetadata;
 import org.geoserver.pgstac.PgStacFacade;
+import org.geoserver.pgstac.PgStacServiceInfoImpl;
 import org.junit.Test;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -72,6 +76,25 @@ public class WorkspaceTest extends PgStacApiTestSupport {
         assertThat(ids("sf/ogc/stac/v1/collections", "collections"), containsInAnyOrder("global", "sf-only"));
         assertThat(ids("sf/ogc/stac/v1/search", "features"), containsInAnyOrder("g1", "s1"));
         assertThat(ids("sf/ogc/stac/v1/search?collections=cite-only", "features"), empty());
+    }
+
+    @Test
+    public void testWorkspaceCopyIgnored() throws Exception {
+        // a copy as the workspace page used to create: no connection, a rule hiding everything from everybody
+        AccessRule hideAll = new AccessRule();
+        hideAll.setCqlFilter("INCLUDE");
+        PgStacServiceInfoImpl copy = new PgStacServiceInfoImpl();
+        copy.setName("STAC");
+        copy.setEnabled(true);
+        copy.setWorkspace(getCatalog().getWorkspaceByName("sf"));
+        copy.setCollectionAccessRules(new ArrayList<>(List.of(hideAll)));
+        GeoServer gs = getGeoServer();
+        gs.add(copy);
+        try {
+            assertThat(ids("sf/ogc/stac/v1/collections", "collections"), containsInAnyOrder("global", "sf-only"));
+        } finally {
+            gs.remove(copy);
+        }
     }
 
     @Test

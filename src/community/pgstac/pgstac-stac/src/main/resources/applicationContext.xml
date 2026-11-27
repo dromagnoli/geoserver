@@ -10,6 +10,9 @@
 
   <!-- PgStacService itself is picked up by the org.geoserver.pgstac scan in gs-pgstac-core -->
 
+  <!-- fails the startup when the service name or path clashes with another OGC API service -->
+  <bean id="pgstacServiceCheck" class="org.geoserver.pgstac.stac.PgStacServiceCheck"/>
+
   <!-- Bridges the OGC API service to an OWS service, the name must match the @APIService one -->
   <bean id="pgstacServiceFactory" class="org.geoserver.ogcapi.APIServiceFactoryBean">
     <constructor-arg index="0" value="${pgstac.service.name:STAC}"/>

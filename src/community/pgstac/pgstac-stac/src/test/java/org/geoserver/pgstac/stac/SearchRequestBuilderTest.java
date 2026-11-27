@@ -100,6 +100,10 @@ public class SearchRequestBuilderTest {
         assertBadRequest(Map.of("query", "{}"));
         assertBadRequest(Map.of("bbox", "1,2,3"));
         assertBadRequest(Map.of("bbox", "1,2,3,east"));
+        // out of the WGS 84 ranges, and south above north
+        for (String bbox : List.of("200,0,10,10", "0,0,10,91", "-181,0,10,10", "0,10,10,5", "0,-91,0,10,10,100")) {
+            assertBadRequest(Map.of("bbox", bbox));
+        }
         assertBadRequest(Map.of("bbox", "1,2,3,4", "intersects", "{\"type\": \"Point\", \"coordinates\": [1, 2]}"));
         ObjectNode textBbox = MAPPER.createObjectNode();
         textBbox.putArray("bbox").add(1).add(2).add(3).add("4");

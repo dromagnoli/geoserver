@@ -20,6 +20,7 @@ import org.geoserver.pgstac.PgStacException;
 import org.geoserver.platform.ExtensionPriority;
 import org.geoserver.platform.Service;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,7 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Writes the errors of {@link PgStacService} as STAC API {@code {code, description}} objects, a {@link PgStacException}
- * with the HTTP status it carries.
+ * with the HTTP status it carries; server side errors get a generic description.
  */
 @Component
 public class PgStacExceptionHandler extends AbstractAPIExceptionHandler implements ExtensionPriority {
@@ -47,6 +48,12 @@ public class PgStacExceptionHandler extends AbstractAPIExceptionHandler implemen
 
     @Override
     public void handle(Throwable t, HttpServletResponse response) {
+        if (t instanceof HttpMessageNotReadableException) {
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setStatus(400);
+            writeResponse(response, t, INVALID_PARAMETER_VALUE, "The request body is not a valid JSON object");
+            return;
+        }
         if (!(t instanceof PgStacException e)) {
             super.handle(t, response);
             return;
@@ -65,6 +72,11 @@ public class PgStacExceptionHandler extends AbstractAPIExceptionHandler implemen
 
     @Override
     protected void writeResponse(HttpServletResponse response, Throwable t, String type, String title) {
+        // server side failures can carry the database host, user or SQL; the dispatcher logs the full error.
+        // The 503 texts are written by the facade for clients, the timeout one tells them what to do
+        if (response.getStatus() >= 500 && response.getStatus() != 503) {
+            title = "Internal server error, see the GeoServer log";
+        }
         ObjectNode error = MAPPER.createObjectNode().put("code", type).put("description", title);
         try (OutputStream os = response.getOutputStream()) {
             MAPPER.writeValue(os, error);

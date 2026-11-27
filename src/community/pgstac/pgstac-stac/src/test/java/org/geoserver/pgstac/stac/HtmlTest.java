@@ -19,6 +19,7 @@ import org.jsoup.nodes.Element;
 import org.junit.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Checks the HTML pages, and that the JSON embedded for the map is the document of the request, kept inert. */
 public class HtmlTest extends PgStacApiTestSupport {
@@ -37,7 +38,9 @@ public class HtmlTest extends PgStacApiTestSupport {
 
     @Override
     protected void loadData(PgStacFacade facade) throws Exception {
-        facade.createCollection(json(COLLECTION, AM_COLLECTION));
+        ObjectNode collection = json(COLLECTION, AM_COLLECTION);
+        collection.putObject("assets").putObject("metadata").put("href", "https://example.com/meta.xml");
+        facade.createCollection(collection);
         facade.createItem(json(ANTIMERIDIAN_ITEM, ANTIMERIDIAN_ID));
         facade.createItem(json(ITEM, AM_COLLECTION, HOSTILE));
     }
@@ -61,6 +64,7 @@ public class HtmlTest extends PgStacApiTestSupport {
 
         Document collection = getAsJSoup("ogc/stac/v1/collections/" + AM_COLLECTION + "?f=text/html");
         assertEquals(AM_COLLECTION, collection.getElementById("title").text());
+        assertThat(collection.select("#assets a").eachAttr("href"), contains("https://example.com/meta.xml"));
     }
 
     @Test

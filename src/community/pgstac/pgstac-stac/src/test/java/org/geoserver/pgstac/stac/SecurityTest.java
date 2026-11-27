@@ -4,13 +4,19 @@
  */
 package org.geoserver.pgstac.stac;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 
+import com.jayway.jsonpath.DocumentContext;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import org.geoserver.pgstac.AccessRule;
 import org.geoserver.pgstac.PgStacFacade;
 import org.geoserver.pgstac.PgStacServiceInfo;
@@ -48,6 +54,12 @@ public class SecurityTest extends PgStacApiTestSupport {
         facade.createItem(json(ITEM, "clear", "open", 5));
         facade.createItem(json(ITEM, "cloudy", "open", 50));
         facade.createItem(json(ITEM, "r1", "restricted", 5));
+        String queryable =
+                """
+                {"definition": {"type": "string", "enum": ["top"]}, "property_wrapper": "to_text",
+                 "collection_ids": ["restricted"]}
+                """;
+        facade.upsertQueryable("secret:level", json(queryable));
     }
 
     @After
@@ -103,6 +115,38 @@ public class SecurityTest extends PgStacApiTestSupport {
         loginAsAdmin();
         assertThat(collectionIds(), containsInAnyOrder("open", "restricted"));
         assertThat(searchIds(""), containsInAnyOrder("clear", "cloudy", "r1"));
+    }
+
+    @Test
+    public void testTokenOfHiddenItem() throws Exception {
+        // PgSTAC resolves the token item without filters: hidden must fail exactly as missing does
+        for (String token : List.of(token("open", "cloudy"), token("restricted", "r1"), token("open", "missing"))) {
+            DocumentContext json = getAsJSONPath("ogc/stac/v1/search?token=" + token, 400);
+            assertEquals("Could not find item using token: " + token, json.read("description"));
+        }
+        assertThat(searchIds("token=" + token("open", "clear")), empty());
+
+        login("full", "pwd", "ROLE_FULL");
+        getAsJSONPath("ogc/stac/v1/search?token=" + token("open", "cloudy"), 200);
+    }
+
+    @Test
+    public void testGlobalQueryablesOfHiddenCollection() throws Exception {
+        for (String path : List.of("queryables", "sortables")) {
+            Map<String, Object> properties =
+                    getAsJSONPath("ogc/stac/v1/" + path, 200).read("properties");
+            assertThat(path, properties, not(hasKey("secret:level")));
+        }
+
+        login("s2", "pwd", "ROLE_S2");
+        Map<String, Object> properties =
+                getAsJSONPath("ogc/stac/v1/queryables", 200).read("properties");
+        assertThat(properties, hasKey("secret:level"));
+    }
+
+    private static String token(String collection, String id) {
+        HexFormat hex = HexFormat.of();
+        return "next:" + hex.formatHex(collection.getBytes(UTF_8)) + ":" + hex.formatHex(id.getBytes(UTF_8));
     }
 
     private List<String> collectionIds() throws Exception {

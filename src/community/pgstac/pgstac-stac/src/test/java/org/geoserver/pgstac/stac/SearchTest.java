@@ -8,6 +8,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -15,10 +16,12 @@ import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 
 import com.jayway.jsonpath.DocumentContext;
+import java.io.Serializable;
 import java.net.URLEncoder;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import org.geoserver.config.GeoServer;
 import org.geoserver.pgstac.PgStacFacade;
 import org.geoserver.pgstac.PgStacServiceInfo;
 import org.junit.Test;
@@ -185,6 +188,43 @@ public class SearchTest extends PgStacApiTestSupport {
                 "datetime=not-a-date", "datetime=../..", reversed, "filter=cloud%20%3C", "bbox=1,2,3", "limit=0")) {
             DocumentContext json = getAsJSONPath("ogc/stac/v1/search?" + query, 400);
             assertEquals(query, "InvalidParameterValue", json.read("code"));
+            // the PostgreSQL message alone, without the PL/pgSQL call stack
+            assertThat(query, json.read("description"), not(containsString("PL/pgSQL")));
+        }
+    }
+
+    @Test
+    public void testRepeatedParameters() throws Exception {
+        assertThat(
+                searchIds("collections=s&collections=TSM.CAT.SRA.SC.S"),
+                containsInAnyOrder("low1", "high", "low2", ANTIMERIDIAN_ID));
+        assertThat(searchIds("ids=low1&ids=high"), containsInAnyOrder("low1", "high"));
+    }
+
+    @Test
+    public void testMalformedBody() throws Exception {
+        for (String body : List.of("{\"limit\": ", "[1, 2]")) {
+            DocumentContext json = postAsJSONPath("ogc/stac/v1/search", body, 400);
+            assertEquals(body, "The request body is not a valid JSON object", json.read("description"));
+        }
+    }
+
+    @Test
+    public void testDatabaseDownHidesDetails() throws Exception {
+        GeoServer gs = getGeoServer();
+        PgStacServiceInfo info = gs.getService(PgStacServiceInfo.class);
+        Map<String, Serializable> params = PGSTAC.getConnectionParameters();
+        // nothing listens there, the driver message names host and port
+        params.put("port", 1);
+        info.setConnectionParameters(params);
+        gs.save(info);
+        try {
+            DocumentContext json = getAsJSONPath("ogc/stac/v1/search", 503);
+            assertEquals("The PgSTAC database is not available", json.read("description"));
+        } finally {
+            info = gs.getService(PgStacServiceInfo.class);
+            info.setConnectionParameters(PGSTAC.getConnectionParameters());
+            gs.save(info);
         }
     }
 

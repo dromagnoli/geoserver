@@ -5,8 +5,10 @@
 package org.geoserver.pgstac.stac;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
@@ -50,6 +52,13 @@ public class CollectionsTest extends PgStacApiTestSupport {
         assertThat(last.read("collections[*].id"), contains("a"));
         assertThat(last.read("links[?(@.rel == 'prev')].href"), contains(BASE + "collections?limit=2&offset=0"));
         assertThat(last.read("links[?(@.rel == 'next')]"), empty());
+    }
+
+    @Test
+    public void testCollectionsPagingKeepsParameters() throws Exception {
+        DocumentContext first = getAsJSONPath("ogc/stac/v1/collections?f=application%2Fjson&limit=2", 200);
+        List<String> next = first.read("links[?(@.rel == 'next')].href");
+        assertThat(next, contains(allOf(containsString("f=application"), containsString("offset=2"))));
     }
 
     @Test
