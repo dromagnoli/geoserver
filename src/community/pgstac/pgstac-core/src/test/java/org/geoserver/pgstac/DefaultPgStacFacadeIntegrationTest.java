@@ -10,12 +10,17 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
+import java.io.IOException;
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.geoserver.config.GeoServer;
 import org.geoserver.data.test.SystemTestData;
 import org.geoserver.test.GeoServerSystemTestSupport;
 import org.geotools.filter.text.ecql.ECQL;
+import org.geotools.jdbc.JDBCDataStore;
 import org.junit.ClassRule;
 import org.junit.Test;
 import tools.jackson.databind.JsonNode;
@@ -81,6 +86,55 @@ public class DefaultPgStacFacadeIntegrationTest extends GeoServerSystemTestSuppo
     @Test
     public void testVersion() throws Exception {
         assertThat(facade().getVersion(), startsWith("0.10."));
+    }
+
+    @Test
+    public void testConnection() throws Exception {
+        DefaultPgStacFacade facade = applicationContext.getBean(DefaultPgStacFacade.class);
+        Map<String, Serializable> params = PGSTAC.getConnectionParameters();
+        assertThat(facade.testConnection(params), startsWith("0.10."));
+
+        params.put("passwd", "wrong");
+        assertThrows(IOException.class, () -> facade.testConnection(params));
+    }
+
+    @Test
+    public void testFailedPoolRetry() throws Exception {
+        AtomicInteger builds = new AtomicInteger();
+        PgStacConnectionManager manager = new PgStacConnectionManager(getGeoServer(), getResourceLoader()) {
+            @Override
+            JDBCDataStore createStore(Map<String, Serializable> params) throws IOException {
+                builds.incrementAndGet();
+                return super.createStore(params);
+            }
+        };
+        Map<String, Serializable> broken = PGSTAC.getConnectionParameters();
+        broken.put("dbtype", "unknown");
+        try {
+            saveConnectionParameters(broken);
+            // failed again within the retry delay, without queuing on a new attempt
+            assertThrows(IOException.class, manager::getConnection);
+            assertThrows(IOException.class, manager::getConnection);
+            assertEquals(1, builds.get());
+
+            saveConnectionParameters(broken);
+            assertThrows(IOException.class, manager::getConnection);
+            assertEquals(2, builds.get());
+
+            saveConnectionParameters(PGSTAC.getConnectionParameters());
+            manager.getConnection().close();
+            assertEquals(3, builds.get());
+        } finally {
+            saveConnectionParameters(PGSTAC.getConnectionParameters());
+            manager.destroy();
+        }
+    }
+
+    private void saveConnectionParameters(Map<String, Serializable> params) {
+        GeoServer gs = getGeoServer();
+        PgStacServiceInfo info = gs.getService(PgStacServiceInfo.class);
+        info.setConnectionParameters(params);
+        gs.save(info);
     }
 
     @Test

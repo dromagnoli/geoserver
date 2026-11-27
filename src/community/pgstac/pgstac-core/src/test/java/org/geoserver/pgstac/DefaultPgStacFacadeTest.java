@@ -58,8 +58,13 @@ public class DefaultPgStacFacadeTest {
     }
 
     @Test
+    public void testTranslateUnavailable() {
+        assertStatus(503, "canceling statement due to statement timeout", "57014");
+        assertStatus(503, "connection reset", "08006");
+    }
+
+    @Test
     public void testTranslateFallsBackTo500() {
-        assertStatus(500, "connection reset", "08006");
         assertStatus(500, null, "58000");
         assertStatus(500, "no state", null);
     }

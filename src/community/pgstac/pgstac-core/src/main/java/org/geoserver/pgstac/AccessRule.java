@@ -19,6 +19,12 @@ public class AccessRule implements Serializable {
     private String cqlFilter;
     private Set<String> roles = new LinkedHashSet<>();
 
+    /** Restores the empty role set a configuration file leaves out, as XStream does not run the field initializers. */
+    protected Object readResolve() {
+        if (roles == null) roles = new LinkedHashSet<>();
+        return this;
+    }
+
     public String getCollection() {
         return collection;
     }

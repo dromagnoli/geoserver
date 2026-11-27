@@ -18,7 +18,7 @@
   <artifactId>gs-pgstac-core</artifactId>
   <packaging>jar</packaging>
   <name>PgSTAC core support</name>
-  <description>PgSTAC facade, service configuration, connection management and granule datastore</description>
+  <description>PgSTAC facade, service configuration, connection management and access rules</description>
 
   <dependencies>
     <dependency>

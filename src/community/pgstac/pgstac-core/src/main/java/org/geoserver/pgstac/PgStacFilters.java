@@ -13,6 +13,7 @@ import org.geotools.api.filter.expression.Literal;
 import org.geotools.api.filter.spatial.Beyond;
 import org.geotools.api.filter.spatial.DWithin;
 import org.geotools.api.temporal.Period;
+import org.geotools.filter.text.cql2.CQLException;
 import org.geotools.filter.text.cqljson.FilterToCQL2Json;
 import org.geotools.filter.text.ecql.ECQL;
 import org.geotools.filter.visitor.DefaultFilterVisitor;
@@ -45,6 +46,20 @@ public class PgStacFilters {
                     400, "Filter not supported by PgSTAC, it uses " + finder.unsupported + ": " + ECQL.toCQL(filter));
         }
         return (ObjectNode) filter.accept(new FilterToCQL2Json(MAPPER), MAPPER.createObjectNode());
+    }
+
+    /**
+     * Checks an access rule filter is ECQL that PgSTAC can run.
+     *
+     * @throws PgStacException with status 400 naming the filter and the problem
+     */
+    public static void validateRuleFilter(String cql) throws PgStacException {
+        if (cql == null) throw new PgStacException(400, "Access rule without filter");
+        try {
+            toCQL2Json(ECQL.toFilter(cql));
+        } catch (CQLException | PgStacException e) {
+            throw new PgStacException(400, "Invalid filter " + cql + ": " + e.getMessage(), e);
+        }
     }
 
     /**

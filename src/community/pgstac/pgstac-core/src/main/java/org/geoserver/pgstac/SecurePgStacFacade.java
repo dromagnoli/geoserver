@@ -4,6 +4,7 @@
  */
 package org.geoserver.pgstac;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.stream.Collectors.toSet;
 import static org.geoserver.pgstac.PgStacFilters.and;
 import static org.geoserver.pgstac.PgStacFilters.toCQL2Json;
@@ -12,8 +13,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.geoserver.catalog.WorkspaceInfo;
 import org.geoserver.config.GeoServer;
 import org.geoserver.ows.LocalWorkspace;
@@ -24,6 +28,7 @@ import org.geotools.api.filter.FilterFactory;
 import org.geotools.factory.CommonFactoryFinder;
 import org.geotools.filter.text.cql2.CQLException;
 import org.geotools.filter.text.ecql.ECQL;
+import org.geotools.util.logging.Logging;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -46,6 +51,8 @@ public class SecurePgStacFacade implements PgStacFacade {
 
     private static final JsonMapper MAPPER = new JsonMapper();
 
+    private static final Logger LOGGER = Logging.getLogger(SecurePgStacFacade.class);
+
     private final DefaultPgStacFacade delegate;
     private final GeoServer geoServer;
     private final GeoServerSecurityManager securityManager;
@@ -60,10 +67,34 @@ public class SecurePgStacFacade implements PgStacFacade {
     @Override
     public ObjectNode search(ObjectNode request) throws IOException {
         Set<String> visible = visibleCollections();
+        // PgSTAC finds the token item ignoring every filter, so a hidden one must fail as a missing one does
+        JsonNode token = request.get("token");
+        if (token != null && !isTokenVisible(token.asString(), visible)) {
+            throw new PgStacException(400, "Could not find item using token: " + token.asString());
+        }
         // an empty collections array makes PgSTAC return an empty page
         if (visible != null) request.set("collections", visibleRequested(request, visible));
         and(request, denied(service().getItemAccessRules(), true));
         return delegate.search(request);
+    }
+
+    /**
+     * Checks the item of a {@code <direction>:<hex collection>:<hex id>} paging token; malformed tokens pass, PgSTAC
+     * rejects them.
+     */
+    private boolean isTokenVisible(String token, Set<String> visible) throws IOException {
+        String[] parts = token.split(":");
+        if (parts.length != 3) return true;
+        String collection;
+        String id;
+        try {
+            collection = new String(HexFormat.of().parseHex(parts[1]), UTF_8);
+            id = new String(HexFormat.of().parseHex(parts[2]), UTF_8);
+        } catch (IllegalArgumentException e) {
+            return true;
+        }
+        if (visible != null && !visible.contains(collection)) return false;
+        return isItemAllowed(collection, id);
     }
 
     /** Returns the ids of the collections the current user can see, or {@code null} when nothing is hidden. */
@@ -118,7 +149,11 @@ public class SecurePgStacFacade implements PgStacFacade {
             denials.add(FF.not(filter));
         }
         if (denials.isEmpty()) return null;
-        return toCQL2Json(denials.size() == 1 ? denials.get(0) : FF.and(denials));
+        try {
+            return toCQL2Json(denials.size() == 1 ? denials.get(0) : FF.and(denials));
+        } catch (PgStacException e) {
+            throw ruleFailure(e);
+        }
     }
 
     private static Set<String> userRoles() {
@@ -133,8 +168,14 @@ public class SecurePgStacFacade implements PgStacFacade {
         try {
             return ECQL.toFilter(rule.getCqlFilter());
         } catch (CQLException e) {
-            throw new PgStacException(500, "Invalid access rule filter: " + rule.getCqlFilter(), e);
+            throw ruleFailure(e);
         }
+    }
+
+    /** Logs why the rules cannot be applied; the client gets no rule text, which can name hidden collections. */
+    private static PgStacException ruleFailure(Exception e) {
+        LOGGER.log(Level.SEVERE, "PgSTAC access rules cannot be applied: " + e.getMessage(), e);
+        return new PgStacException(500, "The access rules cannot be applied, see the server log");
     }
 
     /** Matches collections listing the current workspace, or listing none (global), {@code null} outside workspaces. */
@@ -172,22 +213,48 @@ public class SecurePgStacFacade implements PgStacFacade {
 
     @Override
     public ObjectNode getItem(String collectionId, String itemId) throws IOException {
-        if (!isVisible(collectionId)) return null;
-        ObjectNode rules = denied(service().getItemAccessRules(), true);
-        if (rules != null) {
-            ObjectNode request = MAPPER.createObjectNode().put("limit", 1);
-            request.putArray("collections").add(collectionId);
-            request.putArray("ids").add(itemId);
-            and(request, rules);
-            if (delegate.search(request).path("features").isEmpty()) return null;
-        }
+        if (!isVisible(collectionId) || !isItemAllowed(collectionId, itemId)) return null;
         return delegate.getItem(collectionId, itemId);
+    }
+
+    /** False when the item rules hide the item, or it does not exist and some item rule applies. */
+    private boolean isItemAllowed(String collectionId, String itemId) throws IOException {
+        ObjectNode rules = denied(service().getItemAccessRules(), true);
+        if (rules == null) return true;
+        ObjectNode request = MAPPER.createObjectNode().put("limit", 1);
+        request.putArray("collections").add(collectionId);
+        request.putArray("ids").add(itemId);
+        and(request, rules);
+        return !delegate.search(request).path("features").isEmpty();
     }
 
     @Override
     public ObjectNode getQueryables(String collectionId) throws IOException {
-        // a null collection asks for the queryables shared by all collections
-        return collectionId == null || isVisible(collectionId) ? delegate.getQueryables(collectionId) : null;
+        if (collectionId != null) return isVisible(collectionId) ? delegate.getQueryables(collectionId) : null;
+        // the global queryables include the rows scoped to hidden collections, with their enum and range values
+        Set<String> visible = visibleCollections();
+        if (visible == null) return delegate.getQueryables(null);
+        // PgSTAC reads an empty array as every collection
+        return visible.isEmpty() ? null : delegate.getQueryablesOf(visible);
+    }
+
+    @Override
+    public ObjectNode getQueryableRows(String name) throws IOException {
+        // the rows name collections the caller may not see
+        checkAdmin();
+        return delegate.getQueryableRows(name);
+    }
+
+    @Override
+    public void upsertQueryable(String name, ObjectNode queryable) throws IOException {
+        checkAdmin();
+        delegate.upsertQueryable(name, queryable);
+    }
+
+    @Override
+    public void deleteQueryable(String name, List<String> collectionIds) throws IOException {
+        checkAdmin();
+        delegate.deleteQueryable(name, collectionIds);
     }
 
     @Override
@@ -257,6 +324,7 @@ public class SecurePgStacFacade implements PgStacFacade {
     }
 
     private PgStacServiceInfo service() {
-        return geoServer.getService(PgStacServiceInfo.class);
+        // global only: a workspace copy would keep serving rules the security page no longer has
+        return geoServer.getFacade().getService(PgStacServiceInfo.class);
     }
 }

@@ -7,7 +7,6 @@ package org.geoserver.pgstac;
 import java.io.Serializable;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import org.geoserver.config.ServiceInfo;
 
 /** Configuration of the PgSTAC STAC service: PostGIS connection, service behaviour and security rules. */
@@ -43,14 +42,10 @@ public interface PgStacServiceInfo extends ServiceInfo {
 
     void setUseApiHydrate(boolean useApiHydrate);
 
-    /** TTL of the {@code UniqueVisitor} aggregate cache, in {@link #getAggregatesCacheTTLUnit()} units. */
-    int getAggregatesCacheTTL();
+    /** Seconds a PgSTAC call can run before the database cancels it, 0 for no limit. */
+    int getStatementTimeout();
 
-    void setAggregatesCacheTTL(int aggregatesCacheTTL);
-
-    TimeUnit getAggregatesCacheTTLUnit();
-
-    void setAggregatesCacheTTLUnit(TimeUnit aggregatesCacheTTLUnit);
+    void setStatementTimeout(int statementTimeout);
 
     /**
      * Gates STAC transaction endpoints; when {@link ServiceLevel#TRANSACTIONAL}, mutations require an administrator.

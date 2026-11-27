@@ -9,21 +9,32 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import org.geoserver.config.impl.ServiceInfoImpl;
 
 public class PgStacServiceInfoImpl extends ServiceInfoImpl implements PgStacServiceInfo {
+
+    private static final int DEFAULT_STATEMENT_TIMEOUT = 60;
 
     private Map<String, Serializable> connectionParameters = new LinkedHashMap<>();
     private int maxFeatures = 1000;
     private int defaultPageSize = 10;
     private boolean skipNumberMatched;
     private boolean useApiHydrate;
-    private int aggregatesCacheTTL = 1;
-    private TimeUnit aggregatesCacheTTLUnit = TimeUnit.HOURS;
+    // boxed, so a configuration file written before it reads as missing rather than 0, no limit
+    private Integer statementTimeout = DEFAULT_STATEMENT_TIMEOUT;
     private ServiceLevel serviceLevel = ServiceLevel.DISABLED;
     private List<AccessRule> collectionAccessRules = new ArrayList<>();
     private List<AccessRule> itemAccessRules = new ArrayList<>();
+
+    /** Restores the defaults a configuration file leaves out, as XStream does not run the field initializers. */
+    protected Object readResolve() {
+        if (connectionParameters == null) connectionParameters = new LinkedHashMap<>();
+        if (statementTimeout == null) statementTimeout = DEFAULT_STATEMENT_TIMEOUT;
+        if (serviceLevel == null) serviceLevel = ServiceLevel.DISABLED;
+        if (collectionAccessRules == null) collectionAccessRules = new ArrayList<>();
+        if (itemAccessRules == null) itemAccessRules = new ArrayList<>();
+        return this;
+    }
 
     @Override
     public String getType() {
@@ -81,23 +92,13 @@ public class PgStacServiceInfoImpl extends ServiceInfoImpl implements PgStacServ
     }
 
     @Override
-    public int getAggregatesCacheTTL() {
-        return aggregatesCacheTTL;
+    public int getStatementTimeout() {
+        return statementTimeout;
     }
 
     @Override
-    public void setAggregatesCacheTTL(int aggregatesCacheTTL) {
-        this.aggregatesCacheTTL = aggregatesCacheTTL;
-    }
-
-    @Override
-    public TimeUnit getAggregatesCacheTTLUnit() {
-        return aggregatesCacheTTLUnit;
-    }
-
-    @Override
-    public void setAggregatesCacheTTLUnit(TimeUnit aggregatesCacheTTLUnit) {
-        this.aggregatesCacheTTLUnit = aggregatesCacheTTLUnit;
+    public void setStatementTimeout(int statementTimeout) {
+        this.statementTimeout = statementTimeout;
     }
 
     @Override

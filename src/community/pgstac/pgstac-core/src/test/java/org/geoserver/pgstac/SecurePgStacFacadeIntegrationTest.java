@@ -9,7 +9,9 @@ import static org.geoserver.pgstac.PgStacServiceInfo.ServiceLevel.TRANSACTIONAL;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
@@ -159,6 +161,36 @@ public class SecurePgStacFacadeIntegrationTest extends GeoServerSystemTestSuppor
 
         logout();
         assertForbidden(() -> facade().deleteItem("open", "clear"));
+    }
+
+    @Test
+    public void testQueryableRowsNeedAdmin() throws Exception {
+        login("s2", "pwd", "ROLE_S2");
+        assertForbidden(() -> facade().getQueryableRows(null));
+        assertForbidden(() -> facade().upsertQueryable("sat:orbit_state", MAPPER.createObjectNode()));
+        assertForbidden(() -> facade().deleteQueryable("sat:orbit_state", null));
+
+        loginAsAdmin();
+        assertEquals(1, facade().getQueryableRows("id").path("queryables").size());
+    }
+
+    @Test
+    public void testBrokenRuleNotShown() throws Exception {
+        // saved around the validation, e.g. a hand-edited configuration file
+        GeoServer gs = getGeoServer();
+        PgStacServiceInfo info = gs.getService(PgStacServiceInfo.class);
+        List<AccessRule> rules = info.getCollectionAccessRules();
+        info.setCollectionAccessRules(new ArrayList<>(List.of(rule(null, "\"id\" = = 'restricted'", "ROLE_S2"))));
+        gs.save(info);
+        try {
+            PgStacException e = assertThrows(PgStacException.class, () -> searchIds());
+            assertEquals(500, e.getHttpStatus());
+            assertThat(e.getMessage(), not(containsString("restricted")));
+        } finally {
+            info = gs.getService(PgStacServiceInfo.class);
+            info.setCollectionAccessRules(rules);
+            gs.save(info);
+        }
     }
 
     private PgStacFacade facade() {
