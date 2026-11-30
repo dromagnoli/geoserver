@@ -111,8 +111,24 @@ public class PgStacAdminPage extends BaseServiceAdminPage<PgStacServiceInfo> {
             add(defaultPageSize);
             add(new CheckBox("skipNumberMatched"));
             add(new CheckBox("useApiHydrate"));
-            add(new DropDownChoice<>(
-                    "serviceLevel", Arrays.asList(ServiceLevel.values()), new EnumChoiceRenderer<>(this)));
+            TextField<Integer> statementTimeout = new TextField<>("statementTimeout", Integer.class);
+            statementTimeout.add(RangeValidator.minimum(0));
+            statementTimeout.setRequired(true);
+            add(statementTimeout);
+            add(new DropDownChoice<>("serviceLevel", Arrays.asList(ServiceLevel.values()), new ServiceLevelRenderer()));
+        }
+
+        /** Labels from {@code PgStacServiceLevel.*} keys: the default {@code ServiceLevel.*} ones are too generic. */
+        private class ServiceLevelRenderer extends EnumChoiceRenderer<ServiceLevel> {
+
+            ServiceLevelRenderer() {
+                super(PgStacAdminPanel.this);
+            }
+
+            @Override
+            protected String resourceKey(ServiceLevel level) {
+                return "PgStacServiceLevel." + level.name();
+            }
         }
 
         private GeoserverAjaxSubmitLink testLink(Form<DataStoreInfo> connectionForm) {

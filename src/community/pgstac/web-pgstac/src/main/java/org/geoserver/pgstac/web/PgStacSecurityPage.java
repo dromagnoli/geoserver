@@ -4,7 +4,7 @@
  */
 package org.geoserver.pgstac.web;
 
-import static org.geoserver.pgstac.PgStacFilters.toCQL2Json;
+import static org.geoserver.pgstac.PgStacFilters.validateRuleFilter;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -12,7 +12,6 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.apache.wicket.Component;
-import org.apache.wicket.Session;
 import org.apache.wicket.ajax.AjaxRequestTarget;
 import org.apache.wicket.ajax.markup.html.AjaxLink;
 import org.apache.wicket.markup.html.WebMarkupContainer;
@@ -26,7 +25,6 @@ import org.apache.wicket.markup.html.panel.Panel;
 import org.apache.wicket.markup.repeater.DefaultItemReuseStrategy;
 import org.apache.wicket.model.CompoundPropertyModel;
 import org.apache.wicket.model.IModel;
-import org.apache.wicket.model.LoadableDetachableModel;
 import org.apache.wicket.model.Model;
 import org.apache.wicket.model.PropertyModel;
 import org.apache.wicket.validation.IValidatable;
@@ -46,8 +44,6 @@ import org.geoserver.web.wicket.GeoServerDialog;
 import org.geoserver.web.wicket.GeoServerTablePanel;
 import org.geoserver.web.wicket.ImageAjaxLink;
 import org.geoserver.web.wicket.ParamResourceModel;
-import org.geotools.filter.text.cql2.CQLException;
-import org.geotools.filter.text.ecql.ECQL;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -171,12 +167,12 @@ public class PgStacSecurityPage extends AbstractSecurityPage {
             AccessRule rule = itemModel.getObject();
             return switch (property.getName()) {
                 case "roles" -> new Label(id, String.join(", ", rule.getRoles()));
-                case "edit" ->
-                    iconLink(id, "gs-icon-pencil", t -> showEditor(t, container, rules, rule, item, false));
-                case "remove" -> iconLink(id, "gs-icon-delete", t -> {
-                    rules.remove(rule);
-                    t.add(container);
-                });
+                case "edit" -> iconLink(id, "gs-icon-pencil", t -> showEditor(t, container, rules, rule, item, false));
+                case "remove" ->
+                    iconLink(id, "gs-icon-delete", t -> {
+                        rules.remove(rule);
+                        t.add(container);
+                    });
                 default -> null;
             };
         }
@@ -227,7 +223,8 @@ public class PgStacSecurityPage extends AbstractSecurityPage {
 
             WebMarkupContainer collection = new WebMarkupContainer("collectionContainer");
             collection.setVisible(item);
-            collection.add(new DropDownChoice<>("collection", new CollectionIds()).setRequired(true));
+            List<String> ids = item ? collectionIds() : List.of();
+            collection.add(new DropDownChoice<>("collection", ids).setRequired(true));
             form.add(collection);
 
             TextArea<String> filter = new TextArea<>("cqlFilter");
@@ -244,21 +241,8 @@ public class PgStacSecurityPage extends AbstractSecurityPage {
             form.add(new FeedbackPanel("feedback").setOutputMarkupId(true));
         }
 
-        /** Accepts the filters the service can apply: ECQL that converts to the CQL2 PgSTAC runs. */
-        private static void validateFilter(IValidatable<String> filter) {
-            try {
-                toCQL2Json(ECQL.toFilter(filter.getValue()));
-            } catch (CQLException | PgStacException e) {
-                filter.error(new ValidationError("Invalid filter " + filter.getValue() + ": " + e.getMessage()));
-            }
-        }
-    }
-
-    /** All the PgSTAC collection ids, sorted; empty, with an error message, when the database cannot be read. */
-    private static class CollectionIds extends LoadableDetachableModel<List<String>> {
-
-        @Override
-        protected List<String> load() {
+        /** All the PgSTAC collection ids, sorted; empty, with an error shown in the dialog, when unreadable. */
+        private List<String> collectionIds() {
             // PgSTAC returns 10 collections unless told otherwise, and rejects the largest int as limit
             ObjectNode request = JsonNodeFactory.instance.objectNode().put("limit", Integer.MAX_VALUE - 1);
             request.putObject("fields").putArray("include").add("id");
@@ -269,11 +253,20 @@ public class PgStacSecurityPage extends AbstractSecurityPage {
                     ids.add(collection.path("id").asString());
                 }
             } catch (IOException e) {
-                // the page stays usable to fix the rules while the database is down
-                Session.get().error("Could not list the PgSTAC collections: " + e.getMessage());
+                // the dialog stays usable, so the rules can be fixed while the database is down
+                error("Could not list the PgSTAC collections: " + e.getMessage());
             }
             Collections.sort(ids);
             return ids;
+        }
+
+        /** Accepts the filters the service can apply: ECQL that converts to the CQL2 PgSTAC runs. */
+        private static void validateFilter(IValidatable<String> filter) {
+            try {
+                validateRuleFilter(filter.getValue());
+            } catch (PgStacException e) {
+                filter.error(new ValidationError(e.getMessage()));
+            }
         }
     }
 }

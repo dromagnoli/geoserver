@@ -16,6 +16,7 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.FactoryBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
+import org.springframework.core.env.Environment;
 
 /** Builds a OWS {@link Service} object finding all OGC API controllers */
 public class APIServiceFactoryBean implements FactoryBean, ApplicationContextAware {
@@ -48,12 +49,14 @@ public class APIServiceFactoryBean implements FactoryBean, ApplicationContextAwa
 
     @Override
     public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {
+        // resolved here, not through APIDispatcher: GeoServerExtensions may not know the context yet at this stage
+        Environment environment = applicationContext.getEnvironment();
         // the name can be a placeholder, like the @APIService one it must match
-        String serviceName = applicationContext.getEnvironment().resolvePlaceholders(this.serviceName);
+        String serviceName = environment.resolvePlaceholders(this.serviceName);
         List<Object> serviceBeans = applicationContext.getBeansWithAnnotation(APIService.class).values().stream()
                 .filter(bean -> {
                     APIService annotation = APIDispatcher.getApiServiceAnnotation(bean.getClass());
-                    return serviceName.equalsIgnoreCase(APIDispatcher.getServiceName(annotation))
+                    return serviceName.equalsIgnoreCase(environment.resolvePlaceholders(annotation.service()))
                             && version.equals(new Version(annotation.version()));
                 })
                 .collect(Collectors.toList());
@@ -102,7 +105,8 @@ public class APIServiceFactoryBean implements FactoryBean, ApplicationContextAwa
                 .sorted()
                 .collect(Collectors.toList());
 
-        this.service = new Service(APIDispatcher.getServiceName(annotation), coreBean, version, operations);
-        this.service.setCustomCapabilitiesLink("../" + APIDispatcher.getLandingPage(annotation));
+        String name = environment.resolvePlaceholders(annotation.service());
+        this.service = new Service(name, coreBean, version, operations);
+        this.service.setCustomCapabilitiesLink("../" + environment.resolvePlaceholders(annotation.landingPage()));
     }
 }

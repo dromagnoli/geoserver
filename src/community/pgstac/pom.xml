@@ -24,6 +24,7 @@
     <module>pgstac-stac</module>
     <module>pgstac-rest</module>
     <module>web-pgstac</module>
+    <module>pgstac-assembly</module>
   </modules>
 
   <!-- For reliable tests -->

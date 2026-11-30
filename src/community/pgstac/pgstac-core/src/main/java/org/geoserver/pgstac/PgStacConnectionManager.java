@@ -32,7 +32,8 @@ public class PgStacConnectionManager implements DisposableBean {
     static final long RETRY_DELAY = TimeUnit.SECONDS.toNanos(10);
 
     /** The pool on {@code params}, or why it could not be built and when ({@link System#nanoTime()}). */
-    private record PoolState(Map<String, Serializable> params, JDBCDataStore store, IOException failure, long failedAt) {
+    private record PoolState(
+            Map<String, Serializable> params, JDBCDataStore store, IOException failure, long failedAt) {
 
         boolean serves(Map<String, Serializable> current) {
             return params.equals(current) && (store != null || System.nanoTime() - failedAt < RETRY_DELAY);

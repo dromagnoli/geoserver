@@ -31,7 +31,7 @@
                 <label><wicket:message key="defaultPageSize">defaultPageSize</wicket:message></label>
                 <input type="text" wicket:id="defaultPageSize" class="w-sm"/>
             </div>
-            <div class="gs-form-group">
+            <div class="choiceItem">
                 <input type="checkbox" wicket:id="skipNumberMatched"/>
                 <label><wicket:message key="skipNumberMatched">skipNumberMatched</wicket:message></label>
             </div>
@@ -42,9 +42,13 @@
             <span><wicket:message key="behaviour">behaviour</wicket:message></span>
         </legend>
         <div class="gs-form">
-            <div class="gs-form-group">
+            <div class="choiceItem">
                 <input type="checkbox" wicket:id="useApiHydrate"/>
                 <label><wicket:message key="useApiHydrate">useApiHydrate</wicket:message></label>
+            </div>
+            <div class="gs-form-group">
+                <label><wicket:message key="statementTimeout">statementTimeout</wicket:message></label>
+                <input type="text" wicket:id="statementTimeout" class="w-sm"/>
             </div>
             <div class="gs-form-group">
                 <label><wicket:message key="serviceLevel">serviceLevel</wicket:message></label>

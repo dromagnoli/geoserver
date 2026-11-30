@@ -40,14 +40,14 @@ public class SearchTest extends PgStacApiTestSupport {
             """;
 
     /** Selects the collection of the antimeridian item. */
-    private static final String AM = "collections=TSM.CAT.SRA.SC.S&";
+    private static final String AM = "collections=antimeridian.v1&";
 
     static final String ANTIMERIDIAN_ID = "TSX_L0_SRA_SC_S_scan_003_20151020T203139_20151020T203153_NSG";
 
-    /** The DLR item whose footprint is split at the antimeridian, trimmed to what the search needs. */
+    /** The item whose footprint is split at the antimeridian, trimmed to what the search needs. */
     static final String ANTIMERIDIAN_ITEM =
             """
-            {"type": "Feature", "stac_version": "1.0.0", "id": "%s", "collection": "TSM.CAT.SRA.SC.S", "links": [], "assets": {},
+            {"type": "Feature", "stac_version": "1.0.0", "id": "%s", "collection": "antimeridian.v1", "links": [], "assets": {},
              "geometry": {"type": "MultiPolygon", "coordinates": [
                [[[179.71184, 81.96563], [177.0627, 81.462746], [176.10414, 81.26094], [180, 80.793999],
                  [180, 81.655109], [179.71184, 81.96563]]],
@@ -60,7 +60,7 @@ public class SearchTest extends PgStacApiTestSupport {
 
     @Override
     protected void loadData(PgStacFacade facade) throws Exception {
-        for (String collection : List.of("s", "TSM.CAT.SRA.SC.S")) {
+        for (String collection : List.of("s", "antimeridian.v1")) {
             facade.createCollection(json(COLLECTION, collection));
         }
         facade.createItem(json(ITEM, "low1", 1, 5));
@@ -133,7 +133,7 @@ public class SearchTest extends PgStacApiTestSupport {
     public void testIdsAndCollections() throws Exception {
         assertThat(searchIds("collections=s&ids=low1,high"), contains("high", "low1"));
         assertThat(
-                searchIds("collections=s,TSM.CAT.SRA.SC.S"),
+                searchIds("collections=s,antimeridian.v1"),
                 containsInAnyOrder("low1", "high", "low2", ANTIMERIDIAN_ID));
         // an unknown collection is an empty result, as for any other selection
         assertThat(searchIds("collections=missing"), empty());
@@ -196,7 +196,7 @@ public class SearchTest extends PgStacApiTestSupport {
     @Test
     public void testRepeatedParameters() throws Exception {
         assertThat(
-                searchIds("collections=s&collections=TSM.CAT.SRA.SC.S"),
+                searchIds("collections=s&collections=antimeridian.v1"),
                 containsInAnyOrder("low1", "high", "low2", ANTIMERIDIAN_ID));
         assertThat(searchIds("ids=low1&ids=high"), containsInAnyOrder("low1", "high"));
     }

@@ -136,16 +136,19 @@ public class SecurePgStacFacade implements PgStacFacade {
 
     /**
      * Returns the CQL2 JSON excluding what the rules not granted to the current user match, or {@code null} when every
-     * rule is granted; item rules are {@code scoped} to their collection.
+     * rule is granted; item rules are {@code perCollection}, applying to their collection only.
      */
-    private ObjectNode denied(List<AccessRule> rules, boolean scoped) throws PgStacException {
+    private ObjectNode denied(List<AccessRule> rules, boolean perCollection) throws PgStacException {
         if (securityManager.checkAuthenticationForAdminRole()) return null;
         Set<String> roles = userRoles();
         List<Filter> denials = new ArrayList<>();
         for (AccessRule rule : rules) {
             if (!Collections.disjoint(rule.getRoles(), roles)) continue;
             Filter filter = parse(rule);
-            if (scoped) filter = FF.and(FF.equals(FF.property("collection"), FF.literal(rule.getCollection())), filter);
+            if (perCollection) {
+                Filter inCollection = FF.equals(FF.property("collection"), FF.literal(rule.getCollection()));
+                filter = FF.and(inCollection, filter);
+            }
             denials.add(FF.not(filter));
         }
         if (denials.isEmpty()) return null;

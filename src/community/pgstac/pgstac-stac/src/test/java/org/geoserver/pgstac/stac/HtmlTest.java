@@ -24,7 +24,7 @@ import tools.jackson.databind.node.ObjectNode;
 /** Checks the HTML pages, and that the JSON embedded for the map is the document of the request, kept inert. */
 public class HtmlTest extends PgStacApiTestSupport {
 
-    private static final String AM_COLLECTION = "TSM.CAT.SRA.SC.S";
+    private static final String AM_COLLECTION = "antimeridian.v1";
 
     private static final String HOSTILE = "</script><script>alert(1)</script>";
 

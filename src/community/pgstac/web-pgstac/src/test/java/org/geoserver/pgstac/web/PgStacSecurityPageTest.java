@@ -10,7 +10,9 @@ import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.Assert.assertEquals;
 
+import java.io.Serializable;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.apache.wicket.feedback.FeedbackMessage;
 import org.apache.wicket.util.tester.FormTester;
@@ -51,15 +53,18 @@ public class PgStacSecurityPageTest extends GeoServerWicketTestSupport {
 
     @Override
     protected void onSetUp(SystemTestData testData) throws Exception {
+        super.onSetUp(testData);
         GeoServer gs = getGeoServer();
         PgStacServiceInfo info = gs.getService(PgStacServiceInfo.class);
         info.setConnectionParameters(PGSTAC.getConnectionParameters());
         gs.save(info);
 
-        // created in reverse order, the dropdown sorts them
+        // created in reverse order, the dropdown sorts them;
+        // the database outlives the setup, which Wicket tests repeat for each test on Windows
         DefaultPgStacFacade facade = applicationContext.getBean(DefaultPgStacFacade.class);
         JsonMapper mapper = new JsonMapper();
         for (String id : List.of("beta", "alpha")) {
+            if (facade.getCollection(id) != null) continue;
             facade.createCollection((ObjectNode) mapper.readTree(COLLECTION.formatted(id)));
         }
 
@@ -73,6 +78,7 @@ public class PgStacSecurityPageTest extends GeoServerWicketTestSupport {
     public void reset() {
         GeoServer gs = getGeoServer();
         PgStacServiceInfo info = gs.getService(PgStacServiceInfo.class);
+        info.setConnectionParameters(PGSTAC.getConnectionParameters());
         info.setCollectionAccessRules(List.of(rule(null, "\"id\" = 'alpha'")));
         info.setItemAccessRules(List.of());
         gs.save(info);
@@ -111,10 +117,22 @@ public class PgStacSecurityPageTest extends GeoServerWicketTestSupport {
         fillRule("\"id\" = = 'beta'");
         tester.clickLink(DIALOG_FORM + ":submit", true);
 
-        List<String> errors = tester.getMessages(FeedbackMessage.ERROR).stream()
-                .map(Object::toString)
-                .toList();
-        assertThat(errors, contains(startsWith("Invalid filter \"id\" = = 'beta': ")));
+        assertThat(errors(), contains(startsWith("Invalid filter \"id\" = = 'beta': ")));
+    }
+
+    @Test
+    public void testCollectionsUnreadable() throws Exception {
+        GeoServer gs = getGeoServer();
+        PgStacServiceInfo info = gs.getService(PgStacServiceInfo.class);
+        Map<String, Serializable> params = PGSTAC.getConnectionParameters();
+        // nothing listens there
+        params.put("port", 1);
+        info.setConnectionParameters(params);
+        gs.save(info);
+
+        tester.startPage(PgStacSecurityPage.class);
+        tester.clickLink("form:itemRules:add", true);
+        assertThat(errors(), contains(startsWith("Could not list the PgSTAC collections: ")));
     }
 
     @Test
@@ -133,6 +151,12 @@ public class PgStacSecurityPageTest extends GeoServerWicketTestSupport {
         tester.newFormTester("form").submit("apply");
         info = getGeoServer().getService(PgStacServiceInfo.class);
         assertThat(info.getCollectionAccessRules(), empty());
+    }
+
+    private List<String> errors() {
+        return tester.getMessages(FeedbackMessage.ERROR).stream()
+                .map(Object::toString)
+                .toList();
     }
 
     private FormTester fillRule(String filter) {
